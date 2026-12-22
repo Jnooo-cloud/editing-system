@@ -1,0 +1,71 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!--
+  Keyword-Stack (Special Caption, Referenz Christian Wolf): ein Keyword riesig in Inter Black Italic,
+  kleine weiße Helvetica-Wörter custom darum. Jedes Wort erscheint zu seinem Wortzeitpunkt und fällt leicht von oben ein
+  (22 px, 6 Frames, ease-out; das Keyword etwas stärker). Die einzige erlaubte Caption-Animation. Nur 4–6× pro Reel.
+  Im 50/50 (layout S) läuft der Stack über die Naht: oben beim Sprecher starten, Keyword auf der Naht, Rest unten über der B-Roll.
+  spec.json (schreibt 12_build_visuals.py): {frames, layout: "S"|"F", align: "L"|"R"|"C", bottom_full, seam, w, h (Bühne, Standard 1080x1920; Querformat 1920x1080),
+     pre: [[{t, f}], …] (Zeilen; *wort = mittelgroß), key: {t, f}, post: [[{t, f}], …]}  f = Frame relativ zum Clip.
+  Transparente Ausgabe: node motion/render.mjs stack.html frames <ordner> --dpr 2
+-->
+<style>
+@font-face { font-family: 'InterV'; src: url('/assets/fonts/Inter-Italic-Variable.ttf'); font-weight: 100 900; font-style: italic; }
+html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: transparent; }
+#cap { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; }
+.w { position: absolute; white-space: pre; color: #fff; font-family: Helvetica, Arial, sans-serif; font-weight: 700;
+     letter-spacing: -0.035em; line-height: 1; text-shadow: 0 2px 22px rgba(0,0,0,0.38); }
+.key { font-family: 'InterV'; font-style: italic; font-weight: 900; letter-spacing: -0.06em; font-variation-settings: 'opsz' 32; }
+</style></head>
+<body>
+<div id="cap"></div>
+<script>
+(async function () {
+  var S = await (await fetch('spec.json')).json();
+  var W = S.w || 1080, HH = S.h || 1920, SEAM = S.seam || 960, SMALL = S.small || 52, MID = 1.42, KMAX = S.key_max || 250, KW = S.key_width || 900;
+  var DROP = 22, ANIM = 6, bottom = S.layout === 'S' ? SEAM - 34 : (S.bottom_full || 1300), al = S.align || 'C';
+  window.NFRAMES = S.frames; window.FPS = S.fps;
+  [document.documentElement, document.body, document.getElementById('cap')].forEach(function (e) { e.style.width = W + 'px'; e.style.height = HH + 'px'; });   // Querformat: w 1920, h 1080
+  await document.fonts.load('italic 900 100px InterV'); await document.fonts.load('700 100px Helvetica');
+  var cap = document.getElementById('cap'), items = [];
+  function el(cls, txt, size) { var d = document.createElement('div'); d.className = cls; d.textContent = txt; d.style.fontSize = size + 'px'; cap.appendChild(d); return d; }
+  var k = el('w key', S.key.t, 100), kw = k.getBoundingClientRect().width, ks = Math.min(KMAX, 100 * KW / kw);
+  k.style.fontSize = ks.toFixed(1) + 'px'; var kr = k.getBoundingClientRect();
+  var kx = (W - kr.width) / 2 + (al === 'R' ? 18 : al === 'L' ? -18 : 0);
+  var capTop = 0.19 * ks, base = 0.93 * ks, desc = /[gjpqy]/.test(S.key.t) ? 0.2 * ks : 0.02 * ks;
+  function row(r) {
+    var els = r.map(function (w) { var mid = w.t[0] === '*'; return { w: w, d: el('w', w.t.replace(/^\*/, ''), SMALL * (mid ? MID : 1)) }; });
+    var sp = SMALL * 0.26, widths = els.map(function (e) { return e.d.getBoundingClientRect().width; });
+    var tw = widths.reduce(function (a, b) { return a + b; }, 0) + sp * (els.length - 1), h = Math.max.apply(null, els.map(function (e) { return parseFloat(e.d.style.fontSize); }));
+    return { els: els, widths: widths, sp: sp, tw: tw, h: h };
+  }
+  function place(R, yBase) {   // gemeinsame Baseline, Ausrichtung am Keyword
+    var x = al === 'R' ? kx + kr.width - R.tw - 0.06 * ks : al === 'L' ? kx + 0.1 * ks : (W - R.tw) / 2;
+    R.els.forEach(function (e, i) { var fs = parseFloat(e.d.style.fontSize); e.d.style.left = x.toFixed(1) + 'px'; e.d.style.top = (yBase - 0.8 * fs).toFixed(1) + 'px'; x += R.widths[i] + R.sp; items.push({ d: e.d, f: e.w.f }); });
+  }
+  var y = bottom, posts = (S.post || []).map(row), pres = (S.pre || []).map(row), kTop;
+  if (S.layout === 'S') {
+    kTop = SEAM + 30 - (capTop + base) / 2; y = kTop + base + desc + 6;
+    posts.forEach(function (R) { y += R.h * 0.95; place(R, y - 0.2 * R.h); });
+  } else {
+    for (var i = posts.length - 1; i >= 0; i--) { place(posts[i], y - 0.2 * posts[i].h); y -= posts[i].h * 0.95; }
+    kTop = y - (posts.length ? 6 : 0) - (base + desc);
+  }
+  k.style.left = kx.toFixed(1) + 'px'; k.style.top = kTop.toFixed(1) + 'px'; items.push({ d: k, f: S.key.f, key: true });
+  y = kTop + capTop - 10;
+  for (var j = pres.length - 1; j >= 0; j--) { place(pres[j], y); y -= pres[j].h * 0.92; }
+  items.forEach(function (it) { it.top = parseFloat(it.d.style.top); });
+  var box = items.reduce(function (b, it) { var r = it.d.getBoundingClientRect(); return [Math.min(b[0], r.left), Math.min(b[1], r.top), Math.max(b[2], r.right), Math.max(b[3], r.bottom)]; }, [1e9, 1e9, -1e9, -1e9]);
+  window.BOX = box.map(Math.round);   // für die Safe-Zone-Prüfung
+  function ease(x) { x = Math.max(0, Math.min(1, x)); return 1 - Math.pow(1 - x, 3); }
+  window.seek = async function (t) {
+    var f = Math.round(t * S.fps);
+    items.forEach(function (it) {
+      var p = f < it.f ? 0 : ease((f - it.f + 1) / ANIM), drop = DROP * (it.key ? 1.4 : 1);
+      it.d.style.opacity = p.toFixed(3); it.d.style.top = (it.top - drop * (1 - p)).toFixed(2) + 'px';
+    });
+  };
+  window.READY = true;
+})().catch(function (e) { window.__err = String(e && e.stack || e); });
+</script>
+</body></html>

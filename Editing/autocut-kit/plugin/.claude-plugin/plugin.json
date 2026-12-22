@@ -1,0 +1,19 @@
+{
+  "name": "autocut-kit",
+  "version": "1.5.3",
+  "description": "One talking-head clip in, a finished vertical video out, in your own style. Storyboard first, then render. Hi-fi, lo-fi and showcase modes, 67 effects.",
+  "author": {
+    "name": "Jannik Hiller"
+  },
+  "license": "MIT",
+  "keywords": [
+    "video",
+    "reels",
+    "tiktok",
+    "shorts",
+    "editing",
+    "talking-head",
+    "captions",
+    "motion-graphics"
+  ]
+}

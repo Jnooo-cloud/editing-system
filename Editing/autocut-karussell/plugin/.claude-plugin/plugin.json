@@ -1,0 +1,15 @@
+{
+  "name": "autocut-karussell",
+  "version": "1.0.0",
+  "description": "Turn a finished Autocut Kit video, a final video or an idea into Instagram carousels on your own editable board, in your Autocut Kit style.",
+  "author": {
+    "name": "Jannik Hiller"
+  },
+  "license": "MIT",
+  "keywords": [
+    "instagram",
+    "carousel",
+    "reels",
+    "autocut-kit"
+  ]
+}

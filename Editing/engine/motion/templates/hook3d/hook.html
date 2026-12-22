@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<!--
+  3D-Hook-Vorlage. Wörter stehen im Raum um den Sprecher, eine virtuelle Kamera
+  gleitet (Bezier, keine Whips), Schlüsselwörter als klares Liquid Glass hinter dem Kopf (Personenmaske) oder davor.
+  ALLES Inhaltliche steht in spec.json (gleicher Ordner): Shots (Kameraframes + Masken), Kamerafahrten, Zeilen, Glaswörter, Ring.
+  Diese Datei nur ändern, wenn ein neues Stilmittel dazukommt. Zeiten in spec.json = Sekunden ab Beginn des Takes (Sprechzeit);
+  Wörter erscheinen lead_s (0,2 s) vor der Stimme.
+  Schlüsselwort-Stil: spec.hero_style (aus hero-styles.json, App-Wahl): type "glass" = Liquid Glass (WebGL, Standard) oder
+  type "solid" = klare Schrift in Farbe (font, weight, tracking, color, shadow, case), hinter dem Kopf bzw. davor wie das Glas.
+  Kit: /kit/cam3d.js + tables.js aus heygen-com/hyperframes-community-skills (camera-3d-captions, Apache 2.0).
+  Format: spec.stage [1080, 1920] (Standard) oder [1920, 1080] (Querformat, seit 1.1), spec.safe = sichere Zone; beides trägt motion.py prepare ein.
+  Render: pipeline/run motion.py render --reel <id> <name>   (Standbilder: … stills <name> 0.5 2.0 --safezone)
+-->
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<title>3D-Hook</title>
+<script src="/kit/cam3d.js"></script>
+<script src="/kit/tables.js"></script>
+<style>
+  @font-face { font-family: TTS; src: url(/assets/fonts/TikTokSans-Variable.ttf); font-weight: 300 900; }
+  @font-face { font-family: InterV; src: url(/assets/fonts/Inter-Variable.ttf); font-weight: 100 900; }
+  @font-face { font-family: MontserratV; src: url(/assets/fonts/Montserrat-Variable.ttf); font-weight: 100 900; }
+  @font-face { font-family: PoppinsV; src: url(/assets/fonts/Poppins-Bold.ttf); font-weight: 700; }
+  @font-face { font-family: GreatVibes; src: url(/assets/fonts/GreatVibes-Regular.ttf); }
+  @font-face { font-family: Pacifico; src: url(/assets/fonts/Pacifico-Regular.ttf); }
+  @font-face { font-family: Sacramento; src: url(/assets/fonts/Sacramento-Regular.ttf); }
+  html, body { margin: 0; background: #000; }
+  #root { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: #000; }
+  canvas.gl { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; }
+  .tl { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; }
+  #hidden { visibility: hidden; }
+  .wg { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; isolation: isolate; }
+  .gh { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; mix-blend-mode: plus-lighter; opacity: 0.142857; }
+  .pc { position: absolute; left: 0; top: 0; line-height: 1; white-space: nowrap; transform-origin: 0 0; font-kerning: none; font-feature-settings: "kern" 0; }
+  /* the approved caption look: Helvetica Bold, white, tracking 0.94, soft 5 px / 12 px shadow at 72 % */
+  .cap .pc { color: #FFFFFF; font-family: "Helvetica", sans-serif; font-weight: 700; letter-spacing: -0.035em; text-shadow: 0 5px 12px rgba(0, 0, 0, 0.72); }
+  .ring .pc { text-shadow: 0 5px 12px rgba(0, 0, 0, 0.72), 0 0 20px rgba(0, 0, 0, 0.55); }
+  .hero .pc { font-family: "Helvetica", sans-serif; font-weight: 700; letter-spacing: -0.05em; }
+</style>
+</head>
+<body>
+<div id="root">
+  <canvas id="plate" class="gl"></canvas>
+  <div id="behind" class="tl"></div>
+  <canvas id="person" class="gl"></canvas>
+  <div id="front" class="tl"></div>
+  <canvas id="glassF" class="gl"></canvas>
+  <div id="hidden" class="tl"></div>
+</div>
+<script>
+window.onerror = function (m) { window.__err = String(m); };
+(async function () {
+  var S = await (await fetch('spec.json')).json();
+  var W = (S.stage || [1080, 1920])[0], H = (S.stage || [1080, 1920])[1], DPR = window.devicePixelRatio || 1, FPS = S.fps || 30000 / 1001;
+  var SZ = S.safe || (W > H ? [96, 54, 1824, 1010] : [60, 60, 990, 1860]);   // sichere Zone [x0, y0, x1, y1]; Querformat: stage [1920, 1080] (seit 1.1, motion.py prepare)
+  (function () { var c = document.createElement('style'); c.textContent = '#root, canvas.gl, .tl, .wg, .gh { width: ' + W + 'px; height: ' + H + 'px; }'; document.head.appendChild(c); })();
+  window.FPS = FPS; window.NFRAMES = S.frames;
+  var LEAD = S.lead_s != null ? S.lead_s : 0.2;
+  var $ = function (id) { return document.getElementById(id); };
+
+  // ---------- Schrift -> Laufweiten-Tabellen (inkl. Tracking) + Grundlinien, in diesem Browser gemessen ----------
+  var HS = S.hero_style || { type: 'glass' }, SOLID = HS.type === 'solid';
+  var FONT = { cap: '700 100px Helvetica', hero: SOLID ? (HS.weight || 700) + ' 100px ' + (HS.font || 'Helvetica') : '700 100px Helvetica' };
+  await document.fonts.load(FONT.cap); await document.fonts.load(FONT.hero);
+  var TRACK = { cap: -0.035, hero: SOLID && HS.tracking != null ? HS.tracking : -0.05 };
+  var hcase = function (t) { return !SOLID ? t : HS.case === 'upper' ? t.toUpperCase() : HS.case === 'title' ? t.charAt(0).toUpperCase() + t.slice(1).toLowerCase() : t; };
+  if (SOLID) {   // solid key words: real DOM text (like the captions) in the chosen font/colour instead of the glass masks
+    var css = document.createElement('style');
+    css.textContent = '.hero .pc { font-family: ' + (HS.font || 'Helvetica') + ', sans-serif; font-weight: ' + (HS.weight || 700) + '; letter-spacing: ' + TRACK.hero + 'em; color: ' + (HS.color || '#FFFFFF') + '; text-shadow: ' + (HS.shadow || 'none') + '; }';
+    document.head.appendChild(css);
+  }
+  var CH = 'abcdefghijklmnopqrstuvwxyzäöüßABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÜ0123456789 ,.!?-–:;„“"\'€%&+';
+  var ADV = {}, BASE = {}, cx = document.createElement('canvas').getContext('2d');
+  FONT.ref = '700 100px Helvetica'; TRACK.ref = -0.05;   // ref = the glass look: a solid font never gets wider than the glass word would be
+  ['cap', 'hero', 'ref'].forEach(function (k) {
+    cx.font = FONT[k]; var hm = cx.measureText('H'), ba = hm.fontBoundingBoxAscent / 100, bd = hm.fontBoundingBoxDescent / 100;
+    ADV[k] = {}; for (var i = 0; i < CH.length; i++) ADV[k][CH[i]] = cx.measureText(CH[i]).width / 100 + TRACK[k];
+    BASE[k] = (1 - (ba + bd)) / 2 + ba;
+  });
+  var C3 = window.CAM3D;
+  C3.init({ adv: ADV, base: BASE }, { W: W, H: H, post: 0 });
+  var F = C3.F, CX = W / 2, CY = H / 2, DP = 3000;
+  function on_(t) { return Math.max(0, t - LEAD); }
+  function sm(u) { u = C3.clamp(u, 0, 1); return u * u * (3 - 2 * u); }
+  function fadeFn(off) { return off == null ? null : function (tp) { return 1 - sm((tp - off) / 0.3); }; }
+  function bez(x1, y1, x2, y2) {
+    return function (x) {
+      if (x <= 0) return 0; if (x >= 1) return 1;
+      var t = x; for (var i = 0; i < 8; i++) { var cx_ = 3 * x1 * t * (1 - t) * (1 - t) + 3 * x2 * t * t * (1 - t) + t * t * t - x, d = 3 * x1 * (1 - t) * (1 - 3 * t) + 3 * x2 * t * (2 - 3 * t) + 3 * t * t; if (Math.abs(d) < 1e-6) break; t = C3.clamp(t - cx_ / d, 0, 1); }
+      return 3 * y1 * t * (1 - t) * (1 - t) + 3 * y2 * t * t * (1 - t) + t * t * t;
+    };
+  }
+  C3.PROF.glide = bez(0.45, 0, 0.2, 1);
+  C3.PROF.soft = bez(0.33, 0, 0.67, 1);
+  var eOut = bez(0.2, 0.7, 0.2, 1);
+  function rise(ta, on, dur) { return 1 - eOut((ta - on) / dur); }
+
+  // ---------- WebGL: plate / person / front glass ----------
+  var VS = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
+  var FS = [
+    'precision highp float;',
+    'uniform sampler2D img,msk,gm,gh;uniform vec2 res;uniform vec3 xf;uniform vec2 mb;uniform float dof,dpr;uniform int mode;',
+    '// mode 0 plate (+ behind glass), 1 person (matte), 2 front glass only',
+    'const vec2 PS=vec2(' + W + '.,' + H + '.);',
+    'vec2 mir(vec2 u){u.x=1.-abs(mod(u.x,2.)-1.);if(u.y<0.){float b=.1;u.y=b-abs(mod(-u.y,2.*b)-b);}else u.y=1.-abs(mod(u.y,2.)-1.);return u;}',
+    'vec2 puv(vec2 css){return ((css-xf.yz)/xf.x)/PS;}',
+    'vec3 pc(vec2 css){return texture2D(img,mir(puv(css))).rgb;}',
+    'vec4 tap(vec2 css){vec2 u=puv(css);vec3 c=texture2D(img,mir(u)).rgb;float a=1.;',
+    '  if(mode==1){a=(u.x<0.||u.y<0.||u.x>1.||u.y>1.)?0.:texture2D(msk,u).r;a=smoothstep(.18,.82,a);}',
+    '  return vec4(c*a,a);}',
+    'vec4 blurred(vec2 css){vec4 s=vec4(0.);float n=0.;',
+    '  for(int i=0;i<13;i++){vec2 o=mb*(float(i)/12.-.5);s+=tap(css+o);n+=1.;',
+    '    if(dof>.4){for(int j=0;j<6;j++){float an=6.2832*float(j)/6.+float(i);s+=tap(css+o+dof*vec2(cos(an),sin(an)));n+=1.;}}',
+    '    if(dot(mb,mb)<.25&&dof<=.4)break;}',
+    '  return s/n;}',
+    '// liquid glass (frosted, clear): height = glyph mask sampled at blurred mip levels, normal = its gradient;',
+    '// inside: the footage refracted + frosted (mip blur), lifted toward white; bevel light on every edge, stronger top-left',
+    'uniform float bev;',
+    'float lv(float px){return log2(max(px*dpr,1.));}',
+    'float mk(vec2 su,float l){return texture2D(gm,su,l).r;}',
+    'float hgt(vec2 su){float l1=lv(bev*.45),l2=lv(bev*.9);vec2 j=vec2(bev*.3*dpr)/res;',
+    '  float a=mk(su,l1)*2.+mk(su+j,l1)+mk(su-j,l1)+mk(su+vec2(j.x,-j.y),l1)+mk(su+vec2(-j.x,j.y),l1);',
+    '  float b=mk(su,l2)*2.+mk(su+vec2(j.x*2.,0.),l2)+mk(su-vec2(j.x*2.,0.),l2)+mk(su+vec2(0.,j.y*2.),l2)+mk(su-vec2(0.,j.y*2.),l2);',
+    '  return a/6.*.55+b/6.*.45;}',
+    'vec4 glass(vec2 css,vec2 su){float cov=texture2D(gm,su).r;vec2 e=vec2(bev*.22*dpr)/res;',
+    '  vec2 g=vec2(hgt(su+vec2(e.x,0.))-hgt(su-vec2(e.x,0.)),hgt(su+vec2(0.,e.y))-hgt(su-vec2(0.,e.y)));',
+    '  float gl=length(g);vec2 gd=g/max(gl,1e-4);',
+    '  vec2 off=-g*34.;',
+    '  vec3 fr=vec3(texture2D(img,mir(puv(css+off*1.00)),3.3).r,texture2D(img,mir(puv(css+off*1.05)),3.3).g,texture2D(img,mir(puv(css+off*1.10)),3.3).b);',
+    '  vec3 c=mix(fr,vec3(.96,.97,.98),.2)*1.08+.05;',
+    '  float ed=clamp(gl*6.5,0.,1.);ed*=ed;float dl=dot(gd,normalize(vec2(.55,.85)));',
+    '  c+=vec3(1.)*ed*(.26+.5*max(dl,0.));c-=vec3(.07)*ed*max(-dl,0.);',
+    '  vec3 n=normalize(vec3(-g*7.,1.));c+=vec3(1.)*pow(max(dot(n,normalize(vec3(-.45,-.7,.55))),0.),60.)*.45;',
+    '  float edge=cov*(1.-cov)*4.;c=mix(c,vec3(1.),edge*.6);',
+    '  return vec4(clamp(c,0.,1.),cov);}',
+    'void main(){vec2 css=vec2(gl_FragCoord.x,res.y-gl_FragCoord.y)/dpr;vec2 su=vec2(gl_FragCoord.x/res.x,1.-gl_FragCoord.y/res.y);',
+    '  if(mode==2){vec4 q=glass(css,su);gl_FragColor=vec4(q.rgb*q.a,q.a);return;}',
+    '  vec4 b=blurred(css);',
+    '  if(mode==0){float cov=texture2D(gm,su).r;if(cov>.002){vec4 q=glass(css,su);b.rgb=mix(b.rgb,q.rgb,q.a);}}',
+    '  gl_FragColor=b;}'].join('\n');
+  function GLLayer(canvas, mode) {
+    canvas.width = W * DPR; canvas.height = H * DPR;
+    var gl = canvas.getContext('webgl2', { premultipliedAlpha: true, alpha: true, preserveDrawingBuffer: true, antialias: false });
+    function sh(t, s) { var o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; }
+    var pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr); gl.useProgram(pr);
+    var b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    var loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    this.gl = gl; this.tex = [];
+    for (var u = 0; u < 4; u++) {
+      var t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + u); gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      this.tex.push(t);
+    }
+    ['img', 'msk', 'gm', 'gh'].forEach(function (n, i) { gl.uniform1i(gl.getUniformLocation(pr, n), i); });
+    gl.uniform1i(gl.getUniformLocation(pr, 'mode'), mode);
+    gl.uniform2f(gl.getUniformLocation(pr, 'res'), W * DPR, H * DPR); gl.uniform1f(gl.getUniformLocation(pr, 'dpr'), DPR);
+    this.u = { xf: gl.getUniformLocation(pr, 'xf'), mb: gl.getUniformLocation(pr, 'mb'), dof: gl.getUniformLocation(pr, 'dof'), bev: gl.getUniformLocation(pr, 'bev') };
+    gl.uniform1f(this.u.bev, mode === 2 ? 9 : 12);
+  }
+  GLLayer.prototype.up = function (unit, src) {
+    var gl = this.gl; gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, this.tex[unit]);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+    if (unit === 0 || unit === 2) { gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); }   // blurred levels for the glass
+  };
+  GLLayer.prototype.draw = function (xf, mb, dof) {
+    var gl = this.gl; gl.viewport(0, 0, W * DPR, H * DPR); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.uniform3f(this.u.xf, xf[0], xf[1], xf[2]); gl.uniform2f(this.u.mb, mb[0], mb[1]); gl.uniform1f(this.u.dof, dof);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  };
+  var glPlate = new GLLayer($('plate'), 0), glPerson = new GLLayer($('person'), 1), glFront = new GLLayer($('glassF'), 2);
+
+  // glyph masks for the glass words: sharp coverage + blurred height, drawn per frame at device resolution
+  function MaskPair() {
+    this.m = document.createElement('canvas'); this.h = document.createElement('canvas');
+    this.m.width = this.h.width = W * DPR; this.m.height = this.h.height = H * DPR;
+    this.mc = this.m.getContext('2d'); this.hc = this.h.getContext('2d');
+  }
+  MaskPair.prototype.clear = function () { this.mc.setTransform(1, 0, 0, 1, 0, 0); this.mc.clearRect(0, 0, W * DPR, H * DPR); };
+  MaskPair.prototype.finish = function () {};
+  var maskB = new MaskPair(), maskF = new MaskPair();
+
+  function plateXf(P, c) {
+    var dd = DP - c.cz, k = DP / dd, s = P.S0 * k;
+    return [s, CX + (P.refX - P.refU * P.S0 - CX) * k + c.px - (c.tx || 0) * F / dd, CY + (P.refY - P.refV * P.S0 - CY) * k + c.py - (c.ty || 0) * F / dd];
+  }
+  function plateBlur(P, cam, t) {
+    var a = plateXf(P, cam.at(t - 0.25 / FPS)), b = plateXf(P, cam.at(t + 0.25 / FPS));
+    return { mb: [b[1] - a[1], b[2] - a[2]], dof: 0.35 * Math.abs(b[0] - a[0]) / a[0] * 700 };
+  }
+
+  // ---------- Shots aus spec.json ----------
+  var SH = S.shots.map(function (s) {
+    var t0 = s.start_frame / FPS;
+    var cam = C3.camFromSegments(s.camera.start || { m: 1, px: 0, py: 0 }, (s.camera.moves || []).map(function (m) { return Object.assign({}, m); }), DP);
+    return { id: s.id, f0: s.start_frame, n: s.n, t0: t0, P: s.plate, cam: cam, frames: s.frames, masks: s.masks, words: [], glass: [] };
+  });
+  var byId = {}; SH.forEach(function (s) { byId[s.id] = s; });
+  function shotAt(t) { var f = Math.floor(t * FPS + 1e-4), r = SH[0]; SH.forEach(function (s) { if (f >= s.f0) r = s; }); return r; }
+  var cache = {}, cur = null;
+  function load(src) { if (!cache[src]) { var im = new Image(); im.src = src; cache[src] = im.decode().then(function () { return im; }); } return cache[src]; }
+  function pad(i) { return String(i).padStart(4, '0'); }
+  async function frame(s, i) {
+    var key = s.id + i; if (cur === key) return; cur = key;
+    var fi = s.frames.replace('%04d', pad(i)), mi = s.masks.replace('%04d', pad(i));
+    var im = await load(fi), mk = await load(mi);
+    glPlate.up(0, im); glPerson.up(0, im); glPerson.up(1, mk); glFront.up(0, im);
+    delete cache[fi]; delete cache[mi];
+  }
+
+  // ---------- Zeilen (Wörter) ----------
+  var SAFE = [];   // Landezustand jeder Zeile gegen die sichere Zone (hoch x 60-990 / y 60-1860, quer x 96-1824 / y 54-1010)
+  function line(spec) {
+    var s = byId[spec.shot], cam = s.cam, font = spec.glass ? 'hero' : 'cap', x = spec.x;
+    if (spec.glass && SOLID) {   // same case/width budget as the designed glass line: a wider font is scaled down to that width (safe zone stays)
+      var t0 = spec.words.map(function (w) { return w[0]; }).join(' ');
+      spec.words = spec.words.map(function (w) { return [hcase(w[0])].concat(w.slice(1)); });
+      var k = C3.advOf('ref', t0) / C3.advOf('hero', spec.words.map(function (w) { return w[0]; }).join(' '));
+      k = Math.min(k, HS.grow || 1); if (k !== 1) spec.size *= k;   // never wider than the glass word (safe zone); short script words may grow up to HS.grow
+    }
+    var cl = cam.at(spec.tland), kl = spec.D0 / (spec.D0 - cl.cz), tw = spec.words.map(function (w) { return w[0]; }).join(' ');
+    if (spec.centre != null) x = spec.centre - C3.advOf(font, tw) * spec.size / 2;
+    var x1 = x + C3.advOf(font, tw) * spec.size, ok = x >= SZ[0] && x1 <= SZ[2] && spec.y >= SZ[1] && spec.y + spec.size <= SZ[3];
+    SAFE.push({ text: tw, box: [Math.round(x), Math.round(spec.y), Math.round(x1), Math.round(spec.y + spec.size)], ok: ok });
+    var off = spec.off != null ? on_(spec.off) : null;
+    spec.words.forEach(function (w) {
+      var ref = C3.unproject(cl, x, spec.y, spec.D0), on = spec.hold ? 0 : on_(w[1]) , rs = (spec.rise || 0) / kl, dur = spec.glass ? 0.55 : 0.4;
+      var host = !spec.glass ? $('front') : !SOLID ? $('hidden') : spec.glass === 'B' ? $('behind') : $('front');   // solid 'B' sits under the person layer = behind the head
+      var wd = new C3.Word(host, { text: w[0], cls: spec.glass ? 'hero' : 'cap', font: font, size: spec.size / kl, on: on,
+        off: off != null ? off + 0.3 : null, D0: spec.D0, opacity: fadeFn(off),
+        state: function (ta) { var r = spec.hold ? 0 : rise(ta, on, dur); return { x: ref.x, y: ref.y + rs * r, s: spec.glass ? 1 - 0.12 * r : 1, ax: 0, ay: C3.baseOf(font) * spec.size / kl }; } });
+      wd.glass = spec.glass; (spec.glass && !SOLID ? s.glass : s.words).push(wd);
+      x += C3.advOf(font, w[0] + ' ') * spec.size;
+    });
+  }
+  (S.lines || []).forEach(line);
+
+  // ---------- optional: Wortring vor dem Sprecher (dreht den Satz nach vorn) ----------
+  if (S.ring) (function (R) {
+    var s = byId[R.shot], RZ = R.z || 1900, RR = R.r || 360, REL = R.rel != null ? R.rel : 0.26;
+    var R1 = new C3.Ring3D({ X: (R.cx - CX) * RZ / F, Y: (R.cy - CY) * RZ / F, Z: RZ, R: RR, rx: -(Math.PI / 2 - REL), ry: 0, rz: 0, Zf: RZ - RR * Math.cos(REL) });
+    var FRONT = R1.sOf(Math.PI), THETA = 1.0 * R1.L / (2 * Math.PI);
+    function turn(t) { var u = C3.clamp((t - R.t0) / (R.t1 - R.t0), 0, 1); return -THETA * (1 - C3.PROF.glide(u)) + 10 * Math.max(0, t - R.t1); }
+    var ringFade = function (q) { var c = (RZ - q.z) / (RR * Math.cos(REL)), a = C3.clamp((c - Math.cos(1.431)) / (Math.cos(0.960) - Math.cos(1.431)), 0, 1); return { s: 1, hid: a <= 0.001, a: a }; };
+    R.words.forEach(function (w) { if (w[1] === 'hero') w[0] = hcase(w[0]); });
+    var spec = R.words.map(function (w) { return { text: w[0], font: w[1], size: w[2], flip: true, lift: w[1] === 'hero' ? 0.6 : 0.81 }; }), lc = {};
+    var lineAt = function (ta) { var k = ta.toFixed(5); return lc[k] || (lc[k] = C3.ringLine(R1, spec, { centre: FRONT + turn(ta), dir: -1, gap: 24, track: 1.02 })); };
+    SAFE.push({ text: 'Ring', box: [R.cx - RR, R.cy - 60, R.cx + RR, R.cy + 60], ok: R.cy + 60 <= SZ[3] && R.cx - RR >= SZ[0] && R.cx + RR <= SZ[2] });
+    R.words.forEach(function (w, i) {
+      var layAt = function (ta) { var l = lineAt(ta)[i]; return C3.ringLayout(R1, w[0], w[1], w[2], l.th, spec[i].lift, true, ringFade, { rel: l.rel }); };
+      var lay0 = layAt(R.t1), on = on_(w[3]), isG = w[1] === 'hero';
+      var wd = new C3.Word(isG && !SOLID ? $('hidden') : $('front'), { pieces: lay0.chars, cls: isG ? 'hero ring' : 'cap ring', font: w[1], size: w[2], on: on,
+        D0: C3.meanZ(lay0.pose(0)), shutter: 0.5, state: function (ta) { var p = layAt(ta).pose(0), e = 1 - rise(ta, on, 0.45);
+          return p.map(function (q) { var o = Object.assign({}, q); o.a = (q.a != null ? q.a : 1) * sm(e * 1.6); o.s = (q.s || 1) * (0.9 + 0.1 * e); return o; }); } });
+      if (isG && !SOLID) { wd.glass = 'F'; s.glass.push(wd); } else s.words.push(wd);
+    });
+  })(S.ring);
+  window.SAFE_REPORT = SAFE;
+
+  // draw glass words into their masks (5 ghosts over a 180-degree shutter = the same motion blur as the DOM text)
+  var GK = 5;
+  var masksEmpty = false;
+  function drawGlass(list, t, cam) {
+    if (!list.length) {   // no glass word in this shot (or solid style): upload the empty masks once, not every frame
+      if (!masksEmpty) { maskB.clear(); maskF.clear(); glPlate.up(2, maskB.m); glFront.up(2, maskF.m); masksEmpty = true; }
+      return;
+    }
+    masksEmpty = false; maskB.clear(); maskF.clear();
+    list.forEach(function (w) {
+      var o = w.o; if (t < o.on - 1e-6 || (o.off != null && t >= o.off - 1e-6)) return;
+      var alpha = o.opacity ? o.opacity(t) : 1; if (alpha <= 0.001) return;
+      var mp = w.glass === 'F' ? maskF : maskB, c = mp.mc, h = 0.25 / FPS * (o.shutter != null ? o.shutter : 1);
+      var A = w.poses(t - h, cam), B = w.poses(t + h, cam), pieces = o.pieces || [o.text];
+      c.globalCompositeOperation = 'lighter'; c.fillStyle = '#fff';
+      c.font = FONT.hero.replace('100px', o.size.toFixed(2) + 'px'); c.letterSpacing = (TRACK.hero * o.size).toFixed(2) + 'px';
+      for (var k = 0; k < GK; k++) {
+        var u = k / (GK - 1);
+        for (var i = 0; i < pieces.length; i++) {
+          var a = A[i], b = B[i]; if (b.hid) continue;
+          c.globalAlpha = (b.a != null ? b.a : 1) * alpha / GK;
+          c.setTransform(DPR, 0, 0, DPR, 0, 0);
+          c.translate(C3.lerp(a.x, b.x, u), C3.lerp(a.y, b.y, u)); c.rotate(C3.lerp(a.r, b.r, u)); var s = C3.lerp(a.s, b.s, u); c.scale(s, s);
+          c.translate(-a.ax, -a.ay); c.fillText(pieces[i], 0, C3.baseOf('hero') * o.size);
+        }
+      }
+      c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+    });
+    maskB.finish(13); maskF.finish(10);
+    glPlate.up(2, maskB.m); glFront.up(2, maskF.m);
+  }
+
+  // ================= PAINT =================
+  window.seek = async function (t) {
+    var s = shotAt(t), fi = Math.min(s.n - 1, Math.max(0, Math.floor(t * FPS + 1e-4) - s.f0));
+    await frame(s, fi);
+    drawGlass(s.glass, t, s.cam);
+    var xf = plateXf(s.P, s.cam.at(t)), bl = plateBlur(s.P, s.cam, t);
+    glPlate.draw(xf, bl.mb, bl.dof); glPerson.draw(xf, bl.mb, bl.dof); glFront.draw(xf, [0, 0], 0);
+    SH.forEach(function (o) { o.words.forEach(function (w) { if (o === s) w.paint(t, o.cam, null); else w.g.style.display = 'none'; }); });
+    await new Promise(requestAnimationFrame);
+  };
+  await window.seek(0);
+  window.READY = true;
+})().catch(function (e) { window.__err = String(e && e.stack || e); console.log('ERR', window.__err); });
+</script>
+</body>
+</html>

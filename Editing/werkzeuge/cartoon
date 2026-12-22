@@ -1,0 +1,12 @@
+#!/bin/zsh
+# 2D-Cartoon-Werkstatt: Filme aus Szenen mit eigenen Figuren, Stimme und Untertiteln. Anleitung: Editing/cartoon2d/LIES-MICH.md
+#   werkzeuge/cartoon neu <name>              legt Editing/cartoon2d/filme/<name>/film.json an
+#   werkzeuge/cartoon plan <name>             Zeiten der Szenen und Untertitel (aus der Stimme, ohne Stimme geschätzt)
+#   werkzeuge/cartoon storyboard <name>       ein Bild je Szene auf einem Bogen
+#   werkzeuge/cartoon standbild <name> <s> …  Standbilder zu Sekunden
+#   werkzeuge/cartoon stimme <name> [--test]  Stimme erzeugen (Gemini, kostenlos; --test = Mac-Stimme zum Ausprobieren)
+#   werkzeuge/cartoon fertig <name>           rendert das Video mit Ton
+EDIT="${0:A:h:h}"; ENGINE="$EDIT/engine"
+[[ $# -lt 2 ]] && { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+[[ -x "$ENGINE/tools/python/venv/bin/python" ]] && export RESOLVE_MCP_DIR="$ENGINE/tools/python"
+exec zsh "$ENGINE/pipeline/run" "$EDIT/cartoon2d/cartoon.py" "$@"

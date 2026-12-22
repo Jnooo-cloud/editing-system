@@ -1,0 +1,44 @@
+#!/bin/zsh
+# Ton eines Rohclips prüfen und eine extern bereinigte Tonspur einsetzen. Regeln dazu: Editing/CLAUDE.md, Abschnitt „Ton und Stimme“.
+#   werkzeuge/ton pruefen <clip>                     misst, wie weit die Stimme über dem Grundrauschen liegt, und sagt, ob sich Bereinigen lohnt
+#   werkzeuge/ton tonspur <clip>                     zieht die Tonspur als WAV heraus (zum Hochladen bei einem Bereinigungs-Dienst)
+#   werkzeuge/ton einsetzen <clip> <saubere-tonspur> legt eine Kopie des Clips mit der sauberen Tonspur daneben, der Rohclip bleibt unberührt
+[[ -d ~/autocut-kit/tools/bin ]] && export PATH="$HOME/autocut-kit/tools/bin:$PATH"   # ffmpeg, das das Autocut Kit geholt hat
+[[ $# -lt 2 ]] && { sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+command -v ffmpeg >/dev/null || { echo "ffmpeg fehlt. Erst die Einrichtung laufen lassen: zsh Editing/werkzeuge/einrichten autocut-kit" >&2; exit 1; }
+cmd="$1"; clip="$2"
+[[ -f "$clip" ]] || { echo "Datei nicht gefunden: $clip" >&2; exit 1; }
+dauer() { ffprobe -v error -show_entries format=duration -of csv=p=0 "$1"; }
+
+case "$cmd" in
+  pruefen)
+    # Lautstärke in Fenstern von 0,4 s. Die leisesten 10 % sind die Pausen (Grundrauschen), die lautesten 10 % die Stimme.
+    ffmpeg -hide_banner -nostats -v error -i "$clip" -vn -af "aresample=48000,highpass=f=80,asetnsamples=n=19200,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-" -f null - 2>/dev/null \
+      | grep RMS_level | cut -d= -f2 | grep -v inf | LC_ALL=C sort -n | LC_ALL=C awk '
+        { a[NR] = $1 }
+        END {
+          if (NR < 10) { print "Zu kurz oder ohne Ton, keine Messung."; exit 1 }
+          leise = a[int(NR * 0.1) + 1]; laut = a[int(NR * 0.9)]; ab = laut - leise
+          printf "Stimme %.0f dB, Pausen %.0f dB, Abstand %.0f dB.\n", laut, leise, ab
+          if (ab >= 40)      print "URTEIL: sauber. Die Bereinigung im Schnitt reicht."
+          else if (ab >= 28) print "URTEIL: leichtes Rauschen. Der Schnitt bekommt das meist weg, Bereinigen ist ein Angebot."
+          else               print "URTEIL: verrauscht. Bereinigen vor dem Schnitt aktiv vorschlagen."
+          print "Hall (großer, leerer Raum) misst das nicht. Dafür eine Stelle anhören lassen."
+        }'
+    ;;
+  tonspur)
+    aus="${clip:r} Tonspur.wav"; [[ -e "$aus" ]] && { echo "Gibt es schon: $aus" >&2; exit 1; }
+    ffmpeg -v error -i "$clip" -vn -c:a pcm_s24le -ar 48000 "$aus" || exit 1
+    echo "Tonspur: $aus"
+    ;;
+  einsetzen)
+    sauber="$3"; [[ -f "$sauber" ]] || { echo "Saubere Tonspur nicht gefunden: $sauber" >&2; exit 1; }
+    aus="${clip:r} sauber.mp4"; [[ -e "$aus" ]] && { echo "Gibt es schon: $aus" >&2; exit 1; }
+    d1=$(dauer "$clip"); d2=$(dauer "$sauber")
+    LC_ALL=C awk -v a="$d1" -v b="$d2" 'BEGIN { d = a - b; if (d < 0) d = -d; exit !(d <= 0.15) }' \
+      || { echo "Die Tonspur ist nicht gleich lang wie der Clip ($d2 s statt $d1 s). Der Dienst hat gekürzt oder es ist die falsche Datei. Nichts geschrieben." >&2; exit 1; }
+    ffmpeg -v error -i "$clip" -i "$sauber" -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 256k -ar 48000 -movflags +faststart "$aus" || exit 1
+    echo "Fertig: $aus (Bild unverändert, neue Tonspur). Ab jetzt diese Datei schneiden."
+    ;;
+  *) sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

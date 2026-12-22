@@ -1,0 +1,24 @@
+#!/bin/zsh
+# Startet ein Pipeline-Skript mit der richtigen Python-Umgebung (venv des Resolve-MCP + Pipeline-Pakete)
+# und den Werkzeugen aus tools/ (ffmpeg, Node) vorne im PATH. Kein System-Python nötig.
+# Aufruf: zsh pipeline/run 05_build_cutlist.py --reel <id>
+HERE="${0:A:h}"; ROOT="${HERE:h}"
+MCP="${RESOLVE_MCP_DIR:-$ROOT/tools/davinci-resolve-mcp}"
+PY="$MCP/venv/bin/python"
+export PATH="$ROOT/tools/bin:$ROOT/tools/node/bin:$HOME/.local/bin:$PATH" PLAYWRIGHT_BROWSERS_PATH="$ROOT/tools/playwright"
+# Brücke : Läuft der Assistent in einer Sandbox ohne Zugriff auf Grafikkarte und Hardware-Encoder (Codex),
+# übergibt dieses Skript den Schritt an den Workspace, der ihn außerhalb der Sandbox ausführt (workspace/server.py, Ordner in ES_BRUECKE).
+# Der Workspace nimmt nur Skripte aus pipeline/ und engine/ an. Meldet er sich nicht binnen 8 s, läuft der Schritt wie gewohnt hier.
+if [[ -n "$ES_BRUECKE" && -d "$ES_BRUECKE" && -z "$ES_BRUECKE_INNEN" ]]; then
+  bid="$(date +%s)-$$-$RANDOM"; : > "$ES_BRUECKE/$bid.aus"; print -rN -- "$@" > "$ES_BRUECKE/$bid.teil" && mv "$ES_BRUECKE/$bid.teil" "$ES_BRUECKE/$bid.auftrag"
+  for i in {1..40}; do [[ -f "$ES_BRUECKE/$bid.angenommen" || -f "$ES_BRUECKE/$bid.fertig" ]] && break; sleep 0.2; done
+  if [[ -f "$ES_BRUECKE/$bid.angenommen" || -f "$ES_BRUECKE/$bid.fertig" ]]; then
+    tail -n +1 -f "$ES_BRUECKE/$bid.aus" 2>/dev/null & tp=$!
+    trap 'touch "$ES_BRUECKE/$bid.stopp"; kill $tp 2>/dev/null; exit 130' INT TERM
+    while [[ ! -f "$ES_BRUECKE/$bid.fertig" ]]; do sleep 0.3; done
+    sleep 0.4; kill $tp 2>/dev/null; code="$(<"$ES_BRUECKE/$bid.fertig")"; rm -f "$ES_BRUECKE/$bid".*; exit ${code:-1}
+  fi
+  rm -f "$ES_BRUECKE/$bid".*
+fi
+[[ -x "$PY" ]] || { echo "Python-Umgebung fehlt ($PY). Zuerst: zsh pipeline/setup.sh" >&2; exit 2; }
+cd "$HERE" && exec "$PY" "$@"

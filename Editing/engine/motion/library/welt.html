@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8">
+<!-- Bühne für Filme „als eine Welt“ (3D, Three.js): liest welt.json aus demselben Ordner und stellt window.seek(t).
+     Wird von engine/film.py neben die welt.json kopiert und von motion/render.mjs gerendert. Mittelt selbst (Unschärfe, Schärfentiefe). -->
+<style>html,body{margin:0;overflow:hidden;background:#000}#c{position:absolute;left:0;top:0;width:1080px;height:1920px}#u{position:absolute;left:0;top:0;width:1080px;height:1920px}
+@font-face{font-family:Inter;src:url(/assets/fonts/Inter-Variable.ttf);font-weight:100 900}</style>
+<script src="/library/bausteine.js"></script>
+</head><body><canvas id="c"></canvas><div id="u"></div>
+<script type="module">
+import { welt } from '/library/welt.js';
+import { pruefung } from '/library/welt-pruefung.js';
+window.EIGENE_UNSCHAERFE = true;
+try {
+  const spec = await (await fetch(location.pathname.split('/').pop().replace('.html', '.json'))).json();
+  for (const g of ['600 40px Inter', '800 40px Inter']) await document.fonts.load(g).catch(() => {});
+  const q = new URLSearchParams(location.search).get('qualitaet'); if (q) spec.qualitaet = q, delete spec.proben;
+  const w = await welt(document.getElementById('c'), spec), ut = ESLib.untertitel(document.getElementById('u'), spec, spec.hoehe || 1920, {});
+  window.FPS = spec.fps || 24; window.NFRAMES = spec.frames || 0; window.WELT = w; window.SPEC = spec;
+  const NUR_UT = new URLSearchParams(location.search).get('pass') === 'captions'; if (NUR_UT) document.getElementById('c').style.display = 'none', document.documentElement.style.background = document.body.style.background = 'transparent';   // nur die Untertitel, durchsichtig (für den zweiten Renderer)
+  if (Array.isArray(spec.pruef)) console.log('ZONE ' + JSON.stringify(spec.pruef.map(x => ({ t: +x, ...w.zone(+x) }))));   // Prüfausgabe für engine/test_welt.py: Lage der Untertitel-Zone zu den genannten Zeiten
+  if (Array.isArray(spec.pruefung)) console.log('PRUEFUNG ' + JSON.stringify(pruefung(w, spec, spec.pruefung.map(Number))));   // Geometrie-Prüfung (engine/film.py pruefen, Storyboard, fertig)
+  window.seek = async t => { if (!NUR_UT) w.seek(t); ut(t); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); };
+  await window.seek(0); window.READY = true;
+} catch (e) { window.__err = String(e && e.stack || e); }
+</script></body></html>

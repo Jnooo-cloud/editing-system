@@ -1,0 +1,48 @@
+#!/bin/zsh
+# 3D-Werkstatt: baut 3D-Szenen mit der Engine von Autocut und legt den fertigen Clip nach 3d/clips/.
+#   werkzeuge/3d neu <name>            legt eine Szene an (Name: kleine Buchstaben, Ziffern, Bindestrich)
+#   werkzeuge/3d liste                 zeigt alle Szenen
+#   werkzeuge/3d pruefen <name>        prüft die Geometrie ohne Render (verdeckter Text, Dinge ineinander, Kamera durch ein Ding)
+#   werkzeuge/3d storyboard <name>     ein Bild je Szene auf einem Bogen
+#   werkzeuge/3d zeiten <name>         wann welche Szene läuft
+#   werkzeuge/3d zeit <name>           misst kurz, wie lange der Render dauert
+#   werkzeuge/3d fertig <name> [...]   rendert und kopiert den Clip nach 3d/clips/ (Blender: "qualitaet": "blender" in film.json)
+# Die Szene selbst steht in 3d/szenen/<name>/film.json. Aufbau: docs/21-FILM-ALS-EINE-WELT.md in der Engine.
+EDIT="${0:A:h:h}"
+ENGINE="$EDIT/engine"; [[ -d "$ENGINE" ]] || ENGINE="$EDIT/Archiv Editing System/Editing System Produkt"; AUTOCUT="$ENGINE"
+# Eigene Python-Umgebung der Engine und Browser des Autocut Kit mitnutzen (die Autocut-Arbeitskopie bringt beides selbst mit)
+[[ -x "$ENGINE/tools/python/venv/bin/python" ]] && export RESOLVE_MCP_DIR="$ENGINE/tools/python"
+[[ -d ~/autocut-kit/tools/bin ]] && export PATH="$HOME/autocut-kit/tools/bin:$PATH"   # ffmpeg und Node, die das Autocut Kit geholt hat
+if [[ -z "$ES_CHROME" && ! -d "$ENGINE/tools/playwright" ]]; then
+  c=(~/.cache/hyperframes/chrome/chrome-headless-shell/*/chrome-headless-shell-*/chrome-headless-shell(N)); c=(${(On)c}); [[ -n "$c" ]] && export ES_CHROME="$c[1]"
+fi
+SZ="$EDIT/3d/szenen"; CLIPS="$EDIT/3d/clips"
+[[ -f "$AUTOCUT/engine/film.py" ]] || { print "Engine fehlt unter: $AUTOCUT"; exit 1; }
+film() { (cd "$AUTOCUT" && zsh pipeline/run ../engine/film.py "$@") }
+cmd="$1"; name="$2"
+case "$cmd" in
+  liste) for l in "$SZ"/*(N@); do print "${l:t}"; done; exit 0 ;;
+  neu|pruefen|storyboard|zeiten|zeit|fertig|standbild) ;;
+  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac
+[[ "$name" =~ '^[a-z0-9][a-z0-9-]{1,38}$' ]] || { print "Name fehlt oder passt nicht (kleine Buchstaben, Ziffern, Bindestrich): $name"; exit 1; }
+if [[ "$cmd" == neu ]]; then
+  [[ -e "$SZ/$name" ]] && { print "Die Szene $name gibt es schon."; exit 1; }
+  film neu "$name" || exit 1
+  ln -s "$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$AUTOCUT/reels/$name/film" "$SZ")" "$SZ/$name"   # relativ: der Ordner darf umziehen
+  # Szenen landen fast immer im Autocut Kit: Captions und Ton macht dort der Schnitt (Editing/CLAUDE.md, 3D-Regeln)
+  python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["untertitel"]=False; d["ton"]=None; json.dump(d,open(p,"w"),ensure_ascii=False,indent=1)' "$SZ/$name/film.json"
+  print "Szene: 3d/szenen/$name/film.json (ohne Untertitel und Ton, fürs Autocut Kit)"; exit 0
+fi
+[[ -f "$SZ/$name/film.json" ]] || { print "Die Szene $name gibt es nicht. Vorhanden: $(ls "$SZ" | tr '\n' ' ')"; exit 1; }
+shift 2
+film "$cmd" --reel "$name" "$@" || exit 1
+if [[ "$cmd" == fertig && " $* " != *" --nur-zeit "* ]]; then
+  neu=("$AUTOCUT/Videos/$name/Export"/*.mp4(NOm[-1]))
+  if [[ -n "$neu" ]]; then
+    codec=$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 "$neu")
+    if [[ "$codec" == h264 ]]; then cp "$neu" "$CLIPS/${neu:t}"
+    else ffmpeg -v error -y -i "$neu" -c:v libx264 -crf 16 -preset medium -pix_fmt yuv420p -c:a copy "$CLIPS/${neu:t}" || exit 1; fi   # das Kit braucht H.264, die Engine liefert HEVC
+    print "Clip: 3d/clips/${neu:t}"
+  fi
+fi

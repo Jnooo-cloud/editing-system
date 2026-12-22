@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<!-- Social 'Classic' text renderer (TikTok / Edits look, measured against the app screenshots in Font Test/) + the caption styles.
+     window.draw(spec) lays out one text block on a transparent 1080x1920 stage (DPR 2 = 2160x3840).
+     spec: {preset, variant, text ('\n' forces a break, otherwise greedy wrap at preset.wrap), cx, cy (block centre, 1080 space), scale,
+     stage: [w, h] (optional, default [1080, 1920]; [1920, 1080] for landscape videos)}.
+     Lines are centred by their ADVANCE width and sit on baselines preset.pitch apart (like the apps).
+     Boxes: TikTok = one rounded rect per line (touching), Edits = one merged outline with convex + concave rounded corners.
+     Caption styles (presets.json): case (upper), split: 2 (always two balanced lines), kicker (first word small + tracked above),
+     variant.fills (colour per line, last one repeats).
+     spec.lines 1|2 (captions, style setting captions.lines): exactly one line resp. exactly two (cinematic: kicker word + one big line);
+     a line wider than preset.wrap shrinks the whole block to fit (never wraps into a third line). Fonts: ../assets/fonts (SIL OFL); Helvetica = the Mac system font. -->
+<html><head><meta charset="utf-8"><style>
+@font-face { font-family: TTS; src: url(/assets/fonts/TikTokSans-Variable.ttf); font-weight: 300 900; }
+@font-face { font-family: InterV; src: url(/assets/fonts/Inter-Variable.ttf); font-weight: 100 900; }
+@font-face { font-family: MontserratV; src: url(/assets/fonts/Montserrat-Variable.ttf); font-weight: 100 900; }
+@font-face { font-family: PoppinsV; src: url(/assets/fonts/Poppins-SemiBold.ttf); font-weight: 600; }
+@font-face { font-family: PoppinsV; src: url(/assets/fonts/Poppins-Bold.ttf); font-weight: 700; }
+.ln { position: absolute; left: 0; top: 0; white-space: pre; line-height: 1; font-family: TTS; transform-origin: 0 0; paint-order: stroke fill; -webkit-text-stroke-linejoin: round; }
+html, body { margin: 0; background: transparent; }
+#stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; }
+canvas { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; }
+</style></head><body><div id="stage"><canvas id="c"></canvas><div id="txt"></div></div>
+<script>
+(async function () {
+  const P = await (await fetch('presets.json')).json(), DPR = window.devicePixelRatio || 1;
+  const cv = document.getElementById('c'); cv.width = 1080 * DPR; cv.height = 1920 * DPR; const cx = cv.getContext('2d');
+  for (const f of ['600 100px TTS', '800 100px TTS', '500 100px InterV', '900 100px InterV', '900 100px MontserratV', '600 100px PoppinsV', '700 100px PoppinsV']) await document.fonts.load(f);
+  const TX = document.getElementById('txt');
+  // text is laid out with DOM (same engine the presets were fitted with): kerning off, px tracking/word spacing, variable axes
+  function styleOf(st, px) { return { fontFamily: st.family || 'TTS', fontSize: px + 'px', fontWeight: st.weight, fontVariationSettings: st.opsz ? `'opsz' ${st.opsz}` : 'normal', fontKerning: st.kerning || 'auto',
+    letterSpacing: ((st.tracking_px || 0) * px / st.size) + 'px', wordSpacing: ((st.word_px || 0) * px / st.size) + 'px' }; }
+  const probe = document.createElement('span'); probe.className = 'ln'; probe.style.visibility = 'hidden'; document.body.appendChild(probe);
+  function advOf(t, st, px) { Object.assign(probe.style, styleOf(st, px)); probe.textContent = t; return probe.getBoundingClientRect().width - (st.tracking_px || 0) * px / st.size; }  // minus trailing tracking
+  function metrics(st, px) {   // cap height, ascent and descent of this font at px (canvas uses the same font files)
+    const c = document.createElement('canvas').getContext('2d'); c.font = `${st.weight} ${px}px ${st.family || 'TTS'}`; const m = c.measureText('H');
+    return { cap: m.actualBoundingBoxAscent, asc: m.fontBoundingBoxAscent, desc: m.fontBoundingBoxDescent };
+  }
+  const caseOf = (t, st) => st.case === 'upper' ? t.toUpperCase() : st.case === 'lower' ? t.toLowerCase() : t;
+  function wrap(text, st, px, maxW) {
+    const out = [];
+    for (const para of String(text).split('\n')) {
+      let line = '';
+      for (const w of para.split(/\s+/).filter(Boolean)) { const t = line ? line + ' ' + w : w; if (line && advOf(t, st, px) > maxW) { out.push(line); line = w; } else line = t; }
+      out.push(line);
+    }
+    return out;
+  }
+  function split2(text, st, px) {   // exactly two lines with the most even widths (one word stays one line)
+    const w = String(text).split(/\s+/).filter(Boolean); if (w.length < 2) return [w.join(' ')];
+    let best = null;
+    for (let i = 1; i < w.length; i++) { const a = w.slice(0, i).join(' '), b = w.slice(i).join(' '), m = Math.max(advOf(a, st, px), advOf(b, st, px)); if (!best || m < best[0]) best = [m, a, b]; }
+    return [best[1], best[2]];
+  }
+  // merged stair outline with rounded corners (arcTo rounds convex and concave vertices alike)
+  function mergedPath(rects, R) {
+    const L = [], Rt = [];
+    rects.forEach((r, i) => { L.push([r.x0, r.y0], [r.x0, r.y1]); Rt.push([r.x1, r.y0], [r.x1, r.y1]); });
+    let pts = [...Rt, ...L.reverse()];
+    pts = pts.filter((p, i) => { const q = pts[(i + pts.length - 1) % pts.length]; return Math.abs(p[0] - q[0]) > 0.01 || Math.abs(p[1] - q[1]) > 0.01; });   // drop zero-length edges (equal widths)
+    const clean = pts.filter((p, i) => { const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length]; return !((Math.abs(a[0] - p[0]) < .01 && Math.abs(b[0] - p[0]) < .01) || (Math.abs(a[1] - p[1]) < .01 && Math.abs(b[1] - p[1]) < .01)); });
+    const n = clean.length; cx.beginPath();
+    const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    const s = mid(clean[n - 1], clean[0]); cx.moveTo(s[0], s[1]);
+    for (let i = 0; i < n; i++) { const p = clean[i], a = clean[(i + n - 1) % n], b = clean[(i + 1) % n]; cx.arcTo(p[0], p[1], b[0], b[1], Math.min(R, len(a, p) / 2, len(p, b) / 2)); }
+    cx.closePath();
+  }
+  // spec.nowrap: only explicit \n breaks (no automatic wrap)
+  window.draw = async function (spec) {
+    const SW = (spec.stage || [1080, 1920])[0], SH = (spec.stage || [1080, 1920])[1];   // stage: [1920, 1080] = landscape (since 1.1)
+    if (cv.width !== SW * DPR || cv.height !== SH * DPR) {
+      cv.width = SW * DPR; cv.height = SH * DPR;
+      for (const e of [document.getElementById('stage'), cv]) { e.style.width = SW + 'px'; e.style.height = SH + 'px'; }
+    }
+    cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, cv.width, cv.height); TX.innerHTML = '';
+    const st = P[spec.preset], v = P.variants[spec.variant], s = spec.scale || 1, px = st.size * s;   // CSS px (1080 space); canvas is DPR-scaled
+    let text = String(spec.text); const L = [];   // one entry per line {t, st, px, pitch}; pitch = distance to the NEXT baseline
+    const words = text.split(/\s+/).filter(Boolean), K = st.kicker;
+    const LN = spec.lines;   // 1 | 2 | undefined (free wrap, hook text)
+    if (K && (LN === 2 ? words.length >= 2 : !LN && words.length >= (K.min_words || 3)) && !text.includes('\n')) {   // cinematic: first word small and spaced out above the big lines
+      const kst = Object.assign({}, st, K, { size: K.size }), kpx = K.size * s;
+      L.push({ t: caseOf(words[0], kst), st: kst, px: kpx, pitch: K.pitch * s, kicker: true }); text = words.slice(1).join(' ');
+    }
+    const T = caseOf(text, st);
+    const body = LN === 1 || (LN === 2 && L.length) ? [T.replace(/\n/g, ' ')] : (LN === 2 || st.split === 2) && !text.includes('\n') ? split2(T, st, px) : spec.nowrap ? T.split('\n') : wrap(T, st, px, st.wrap * s);
+    body.forEach(t => L.push({ t, st, px, pitch: st.pitch * s }));
+    if (LN) {   // fixed line count: shrink the block instead of wrapping (step 12 already cuts phrases so this rarely kicks in)
+      const f = Math.min(1, (spec.max_w || 900) / Math.max(...L.map(l => advOf(l.t, l.st, l.px))));   // absolute safe width, not scaled with the font
+      if (f < 1) L.forEach(l => { l.px *= f; l.pitch *= f; });
+    }
+    const n = L.length, adv = L.map(l => advOf(l.t, l.st, l.px)), M = L.map(l => metrics(l.st, l.px));
+    const top = (st.box_top || 0) * s, bot = (st.box_bottom || 0) * s, mid = (st.box_mid || 0) * s, sw = v.stroke ? st.outline_px * s : 0;
+    const ext0 = v.box ? top : M[0].cap + sw, ext1 = v.box ? bot : sw;
+    const base = [0]; for (let i = 1; i < n; i++) base.push(base[i - 1] + L[i - 1].pitch);
+    const b0 = spec.baseline != null ? spec.baseline : spec.cy - (base[n - 1] + ext0 + ext1) / 2 + ext0, X = spec.cx;   // spec.baseline pins the first baseline (captions)
+    if (v.box) {
+      const pad = st.box_pad_adv * s, R = st.box_radius * s * DPR;
+      // every line gets the SAME box around its own baseline: [b - box_top, b + box_mid] (last line: b + box_bottom) -> centred on its text
+      const full = L.map((l, i) => ({ x0: (X - adv[i] / 2 - pad) * DPR, x1: (X + adv[i] / 2 + pad) * DPR,
+        y0: (b0 + base[i] - top) * DPR, y1: (b0 + base[i] + (i < n - 1 ? mid : bot)) * DPR }));
+      cx.fillStyle = v.box;
+      if (st.box_merge && n > 1) {
+        // Edits: one merged outline; where two line boxes overlap, the step sits on the edge of the WIDER one
+        const r = full.map(q => ({ ...q }));
+        for (let i = 0; i < n - 1; i++) { const y = (r[i].x1 - r[i].x0) >= (r[i + 1].x1 - r[i + 1].x0) ? full[i].y1 : full[i + 1].y0; r[i].y1 = y; r[i + 1].y0 = y; }
+        mergedPath(r, R); cx.fill();
+      } else full.forEach(q => { cx.beginPath(); cx.roundRect(q.x0, q.y0, q.x1 - q.x0, q.y1 - q.y0, R); cx.fill(); });   // TikTok: stacked top to bottom
+    }
+    const fills = v.fills || [v.fill], bi = L[0].kicker ? 1 : 0;   // fills count from the first body line; the kicker has its own colour
+    L.forEach((l, i) => {
+      const m = M[i], half = (l.px - (m.asc + m.desc)) / 2;   // line-height:1 centres the font box in a px-tall line box
+      const el = document.createElement('span'); el.className = 'ln'; el.textContent = l.t; Object.assign(el.style, styleOf(l.st, l.px));
+      el.style.color = l.kicker ? (v.kicker_fill || fills[0]) : fills[Math.min(i - bi, fills.length - 1)];
+      if (v.shadow) el.style.textShadow = v.shadow; if (v.stroke) el.style.webkitTextStroke = (2 * sw) + 'px ' + v.stroke;
+      el.style.left = (X - adv[i] / 2) + 'px'; el.style.top = (b0 + base[i] - m.asc - half) + 'px'; TX.appendChild(el);
+    });
+    window.LAST = L.map((l, i) => ({ t: l.t, w: Math.round(adv[i]), baseline: Math.round(b0 + base[i]) }));
+    await document.fonts.ready; await new Promise(requestAnimationFrame);
+  };
+  window.READY = true;
+})();
+</script></body></html>

@@ -1,0 +1,16 @@
+{"titel": "Kette Test",
+ "stimme": null,
+ "musik": null,
+ "szenen": [
+  {"text": "Deine Firma spart *20 Stunden* pro Woche. Und keiner merkt, warum.",
+   "ort": "haus-abend", "untertitel": false, "kamera": {"push": 0.05, "mitte": [540, 1250]},
+   "figuren": [{"typ": "held", "x": 470, "y": 1448, "skala": 0.72, "ausdruck": [[0, "neutral"], ["w11", "laecheln"]], "blick": [[0, 0], [1.4, 0.6, 0.3], [2.6, 0, 0.3]]}],
+   "dinge": [{"typ": "auto", "x": 850, "y": 1610, "skala": 0.92}],
+   "texte": [{"art": "hook", "ab": 0.1, "y": 250, "zeilen": ["Deine Firma spart", "*20 Stunden* pro Woche."]},
+             {"art": "hook", "ab": "w8", "y": 440, "text": "Und keiner merkt, warum."}]},
+  {"text": "*Montag*. Du fährst dasselbe alte Auto.",
+   "ort": "haus-abend", "kamera": {"push": 0.03, "mitte": [540, 1500]},
+   "figuren": [{"typ": "held", "x": 300, "y": 1448, "skala": 0.72, "ausdruck": "zufrieden", "arme": "tasse", "blick": [[0, -0.3], [2.5, 0.8, 1.5]]}],
+   "dinge": [{"typ": "auto", "x": [[0, -300], ["w7", 1450]], "y": 1640, "skala": 0.92}]},
+  {"art": "endkarte", "text": "Die Lautesten sind selten die, die *verdienen*."}
+ ]}

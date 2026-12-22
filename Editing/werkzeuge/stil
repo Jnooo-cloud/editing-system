@@ -1,0 +1,30 @@
+#!/bin/zsh
+# Stil-Profile für das Autocut Kit anlegen und umschalten.
+#   werkzeuge/stil               zeigt alle Profile, das aktive ist markiert
+#   werkzeuge/stil <name>        schaltet auf dieses Profil um
+#   werkzeuge/stil neu <name>    kopiert das aktive Profil unter neuem Namen und schaltet darauf um (danach /autocut-kit:autocut-kit-style)
+# Jedes Video merkt sich das Profil, mit dem es angelegt wurde. Umschalten ändert alte Videos nicht.
+EDIT="${0:A:h:h}"; STILE="$EDIT/stile"; LINK="$EDIT/autocut-kit/style"
+aktiv="${$(readlink "$LINK"):t}"
+umschalten() {
+  [[ -L "$LINK" ]] || { print "autocut-kit/style ist kein Verweis mehr, nichts geändert."; exit 1; }
+  rm "$LINK" && ln -s "../stile/$1" "$LINK" && print "Stil ist jetzt: $1"
+}
+if [[ -z "$1" ]]; then
+  for d in "$STILE"/*(/N); do
+    n="${d:t}"; titel="$(head -1 "$d/STYLE.md" 2>/dev/null | sed 's/^# //')"
+    [[ "$n" == "$aktiv" ]] && print "* $n   $titel   (aktiv)" || print "  $n   $titel"
+  done
+  exit 0
+fi
+if [[ "$1" == neu ]]; then
+  n="$2"
+  [[ "$n" =~ '^[a-z0-9][a-z0-9-]{1,30}$' ]] || { print "Name fehlt oder passt nicht (kleine Buchstaben, Ziffern, Bindestrich): $n"; exit 1; }
+  [[ -e "$STILE/$n" ]] && { print "Profil \"$n\" gibt es schon."; exit 1; }
+  [[ -f "$STILE/$aktiv/style.json" ]] || { print "Kein aktives Profil zum Kopieren. Erst den eigenen Stil anlegen (/autocut-kit:autocut-kit-style)."; exit 1; }
+  cp -R "$STILE/$aktiv" "$STILE/$n" && rm -rf "$STILE/$n/refs" && umschalten "$n"
+  print "Kopie von \"$aktiv\". Jetzt /autocut-kit:autocut-kit-style mit den Referenzvideos für \"$n\", das ändert nur dieses Profil."
+  exit 0
+fi
+[[ -f "$STILE/$1/style.json" ]] || { print "Profil \"$1\" gibt es nicht. Vorhanden: ${(j:, :)${(@f)$(ls "$STILE")}}"; exit 1; }
+umschalten "$1"

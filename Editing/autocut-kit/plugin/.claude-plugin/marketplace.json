@@ -1,0 +1,16 @@
+{
+  "name": "autocut-kit",
+  "owner": {
+    "name": "Jannik Hiller"
+  },
+  "metadata": {
+    "description": "Autocut Kit"
+  },
+  "plugins": [
+    {
+      "name": "autocut-kit",
+      "source": ".",
+      "description": "One talking-head clip in, a finished vertical video out, in your own style. Storyboard first, then render."
+    }
+  ]
+}

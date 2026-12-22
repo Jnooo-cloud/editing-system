@@ -1,0 +1,85 @@
+#!/bin/zsh
+# Einrichtung des Editing Systems auf einem Mac. Der Assistent ruft die Schritte einzeln auf und erklärt vorher, was passiert.
+#   werkzeuge/einrichten pruefen     zeigt, was da ist und was fehlt (ändert nichts)
+#   werkzeuge/einrichten links       verbindet ~/autocut-kit und ~/autocut-karussell mit diesem Ordner (Sekunden)
+#   werkzeuge/einrichten plugins     installiert Autocut Kit und Autocut Karussell in Claude Code (Sekunden; nur mit Claude Code)
+#   werkzeuge/einrichten autocut-kit    Werkzeuge des Autocut Kit: Python, ffmpeg, Node, Browser, Spracherkennung (10 bis 20 Minuten, rund 3 GB)
+#   werkzeuge/einrichten engine      Python-Umgebung und Node-Pakete für 3D und Ton-Messung (2 bis 4 Minuten, rund 200 MB)
+#   werkzeuge/einrichten chatgpt     baut die zwei Skill-Zips für ChatGPT nach Editing/fuer-chatgpt/ (Sekunden)
+EDIT="${0:A:h:h}"; RK="$EDIT/autocut-kit"; CK="$EDIT/autocut-karussell"; ENGINE="$EDIT/engine"
+ok() { print "OK      $1"; }; fehlt() { print "FEHLT   $1"; }
+
+claude_bin() {
+  whence -p claude && return
+  local c=(~/Library/Application\ Support/Claude/claude-code/*/*/claude.app/Contents/MacOS/claude(N))
+  c=(${(On)c}); [[ -n "$c" ]] && print -r -- "$c[1]"
+}
+
+verbinde() {   # $1 = ~/name, $2 = Ziel in diesem Ordner
+  local l="$1" z="$2"
+  if [[ -L "$l" ]]; then
+    [[ "${l:A}" == "${z:A}" ]] && { ok "$l zeigt hierher"; return 0; }
+    print "STOPP   $l zeigt schon woandershin (${l:A}). Nichts geändert. Den alten Verweis prüfen und entfernen, dann neu starten."; return 1
+  fi
+  if [[ -e "$l" ]]; then
+    print "STOPP   $l gibt es schon als echten Ordner (vermutlich eine frühere Installation). Nichts geändert."
+    print "        Umbenennen, zum Beispiel: mv \"$l\" \"$l-alt\", dann neu starten."; return 1
+  fi
+  ln -s "$z" "$l" && ok "$l angelegt"
+}
+
+case "$1" in
+  pruefen)
+    [[ "$(uname -m)" == arm64 ]] && ok "Mac mit Apple-Chip" || print "HINWEIS kein Apple-Chip: Schnitt geht, 3D und Spracherkennung sind langsamer und nicht getestet"
+    frei=$(df -g "$EDIT" | awk 'NR==2{print $4}'); (( frei >= 8 )) && ok "$frei GB frei" || fehlt "nur $frei GB frei, gebraucht werden rund 8 GB"
+    [[ ~/autocut-kit -ef "$RK" ]] && ok "~/autocut-kit verbunden" || fehlt "~/autocut-kit (Schritt: links)"
+    [[ ~/autocut-karussell -ef "$CK" ]] && ok "~/autocut-karussell verbunden" || fehlt "~/autocut-karussell (Schritt: links)"
+    cb="$(claude_bin)"; if [[ -n "$cb" ]]; then
+      "$cb" plugin list 2>/dev/null | grep -q "autocut-kit@autocut-kit" && ok "Plugin autocut-kit" || fehlt "Plugin autocut-kit (Schritt: plugins)"
+      "$cb" plugin list 2>/dev/null | grep -q "autocut-karussell@autocut-karussell" && ok "Plugin autocut-karussell" || fehlt "Plugin autocut-karussell (Schritt: plugins)"
+    else print "HINWEIS Claude Code nicht gefunden: mit ChatGPT geht es über die Skill-Zips (Schritt: chatgpt)"; fi
+    [[ -x "$RK/.venv/bin/python" ]] && ok "Werkzeuge des Autocut Kit" || fehlt "Werkzeuge des Autocut Kit (Schritt: autocut-kit)"
+    [[ -f "$RK/style/style.json" ]] && ok "eigener Stil" || fehlt "eigener Stil (/autocut-kit:autocut-kit-style)"
+    [[ -x "$ENGINE/tools/python/venv/bin/python" && -d "$ENGINE/motion/node_modules" ]] && ok "Engine für 3D und Ton-Messung" || fehlt "Engine (Schritt: engine)"
+    c=(~/.cache/hyperframes/chrome/chrome-headless-shell/*/chrome-headless-shell-*/chrome-headless-shell(N)); [[ -n "$c" ]] && ok "Render-Browser" || fehlt "Render-Browser (kommt mit Schritt autocut-kit)"
+    ;;
+  links)
+    verbinde ~/autocut-kit "$RK" && verbinde ~/autocut-karussell "$CK" || exit 1
+    [[ -e "$RK/style" ]] || { mkdir -p "$EDIT/stile/eigen"; ln -s ../stile/eigen "$RK/style"; ok "Stil-Ordner stile/eigen"; }
+    [[ -e "$RK/fx" ]] || { mkdir -p "$EDIT/animationen/effekte"; ln -s ../animationen/effekte "$RK/fx"; }
+    [[ -e "$RK/cards" ]] || { mkdir -p "$EDIT/animationen/karten"; ln -s ../animationen/karten "$RK/cards"; }
+    ok "eigene Effekte und Karten in animationen/"
+    ;;
+  plugins)
+    cb="$(claude_bin)"; [[ -n "$cb" ]] || { print "Claude Code nicht gefunden. Mit ChatGPT: werkzeuge/einrichten chatgpt"; exit 1; }
+    for n in autocut-kit autocut-karussell; do
+      p="$EDIT/$n/plugin"
+      "$cb" plugin marketplace add "$p" >/dev/null 2>&1 || "$cb" plugin marketplace update "$n" >/dev/null 2>&1
+      "$cb" plugin install "$n@$n" -y >/dev/null 2>&1 || "$cb" plugin update "$n@$n" >/dev/null 2>&1
+      "$cb" plugin list 2>/dev/null | grep -q "$n@$n" && ok "Plugin $n" || { fehlt "Plugin $n ließ sich nicht installieren"; exit 1; }
+    done
+    print "WICHTIG Die Befehle /autocut-kit:… und /autocut-karussell:… erscheinen erst in einem NEUEN Chat."
+    ;;
+  autocut-kit)
+    [[ ~/autocut-kit -ef "$RK" ]] || { print "Erst: werkzeuge/einrichten links"; exit 1; }
+    sh "$RK/plugin/skills/autocut-kit/setup/setup.sh" "${@:2}"
+    ;;
+  engine)
+    [[ -x "$RK/.venv/bin/python" ]] || { print "Erst: werkzeuge/einrichten autocut-kit"; exit 1; }
+    [[ -d "$RK/tools/bin" ]] && export PATH="$RK/tools/bin:$PATH"
+    if [[ ! -x "$ENGINE/tools/python/venv/bin/python" ]]; then
+      base="$("$RK/.venv/bin/python" -c 'import sys; print(sys._base_executable)')"
+      mkdir -p "$ENGINE/tools/python" && "$base" -m venv "$ENGINE/tools/python/venv" || { fehlt "Python-Umgebung der Engine"; exit 1; }
+    fi
+    "$ENGINE/tools/python/venv/bin/python" -m pip install --quiet --disable-pip-version-check -r "$ENGINE/requirements-engine.txt" || { fehlt "Python-Pakete der Engine"; exit 1; }
+    ok "Python-Umgebung der Engine"
+    (cd "$ENGINE/motion" && npm ci --silent --no-audit --no-fund >/dev/null 2>&1) && ok "Node-Pakete der Engine" || { fehlt "Node-Pakete (npm ci in engine/motion)"; exit 1; }
+    ;;
+  chatgpt)
+    mkdir -p "$EDIT/fuer-chatgpt"
+    (cd "$RK/plugin/skills" && rm -f "$EDIT/fuer-chatgpt/autocut-kit.zip" && zip -qr "$EDIT/fuer-chatgpt/autocut-kit.zip" autocut-kit -x '*.DS_Store') && ok "fuer-chatgpt/autocut-kit.zip"
+    (cd "$CK/plugin/skills" && rm -f "$EDIT/fuer-chatgpt/autocut-karussell.zip" && zip -qr "$EDIT/fuer-chatgpt/autocut-karussell.zip" autocut-karussell -x '*.DS_Store') && ok "fuer-chatgpt/autocut-karussell.zip"
+    print "In der ChatGPT-App: Profilbild > Skills > beide Zips hochladen. ChatGPT markiert sie eventuell mit „Needs review“, weil Code drin ist. Das ist normal."
+    ;;
+  *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

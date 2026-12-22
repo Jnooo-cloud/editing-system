@@ -1,0 +1,16 @@
+{
+  "name": "autocut-karussell",
+  "owner": {
+    "name": "Jannik Hiller"
+  },
+  "metadata": {
+    "description": "Autocut Karussell"
+  },
+  "plugins": [
+    {
+      "name": "autocut-karussell",
+      "source": ".",
+      "description": "Finished reel, final video or idea in; Instagram carousels on your own board out."
+    }
+  ]
+}

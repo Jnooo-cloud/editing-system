@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<style>
+  @font-face { font-family: "DM Sans"; font-weight: 600; src: url(lib/fonts/DMSans-normal-600.ttf); }
+  @font-face { font-family: "DM Sans"; font-weight: 700; src: url(lib/fonts/DMSans-normal-700.ttf); }
+  @font-face { font-family: "DM Sans"; font-weight: 800; src: url(lib/fonts/DMSans-normal-800.ttf); }
+  html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: #0F2329; }
+  #welt, #texte { position: absolute; inset: 0; }
+  .t { position: absolute; left: 50%; transform-origin: 50% 50%; text-align: center; white-space: nowrap; color: #FAFBF7;
+       font-family: "DM Sans"; font-weight: 700; letter-spacing: -0.01em; text-shadow: 0 3px 14px rgba(8, 16, 20, .55), 0 1px 2px rgba(8, 16, 20, .6); }
+  .t.hook { font-size: 70px; line-height: 1.22; }
+  .t.zeile { font-size: 58px; line-height: 1.2; }
+  .t .box { background: #4D74FF; color: #FAFBF7; padding: 0 .2em; margin: 0 .04em; border-radius: 12px; text-shadow: none;
+            box-decoration-break: clone; -webkit-box-decoration-break: clone; box-shadow: 0 4px 14px rgba(8, 16, 20, .35); }
+</style></head>
+<body><div id="welt"></div><div id="texte"></div>
+<script src="lib/figur.js"></script><script src="lib/orte.js"></script><script src="lib/dinge.js"></script><script src="lib/buehne.js"></script>
+</body></html>

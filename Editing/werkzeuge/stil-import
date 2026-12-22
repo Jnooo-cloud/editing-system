@@ -1,0 +1,39 @@
+#!/bin/zsh
+# Stil-Import: ergänzt die Analyse des Autocut Kit (Schnitte, Tempo, Musik ja/nein, Bildbögen) um das, was nur Autocut misst:
+# einzelne Sounds (Zeit, Art, worauf sie landen), Musikpegel und -verlauf, Zoom-Stärke und -Dauer, Schnittrhythmus am Anfang.
+#   werkzeuge/stil-import ref2 [ref3 ...] [--neu]   (auch <profil>/ref1, wenn die Vorbilder je Profil in Unterordnern liegen)
+#     misst die Vorbilder Content/references/analyse/<ref>/source.mp4 (--neu rechnet neu)
+#   werkzeuge/stil-import vergleichen ref2 ref3 ref4    was bei mehreren Vorbildern gleich bleibt (Stil) und was schwankt (Geschmack)
+#   werkzeuge/stil-import zusatz [--ja]       sagt, ob der Ton-Zusatz geladen ist, mit --ja lädt er ihn (rund 150 MB)
+# Ergebnis je Vorbild: Content/references/analyse/<ref>/ton/ (werte.md als Messblatt, stilwerte.json, ton-bilder/)
+EDIT="${0:A:h:h}"
+ENGINE="$EDIT/engine"; [[ -d "$ENGINE" ]] || ENGINE="$EDIT/Archiv Editing System/Editing System Produkt"; AUTOCUT="$ENGINE"
+# Eigene Python-Umgebung der Engine und Browser des Autocut Kit mitnutzen (die Autocut-Arbeitskopie bringt beides selbst mit)
+[[ -x "$ENGINE/tools/python/venv/bin/python" ]] && export RESOLVE_MCP_DIR="$ENGINE/tools/python"
+[[ -d ~/autocut-kit/tools/bin ]] && export PATH="$HOME/autocut-kit/tools/bin:$PATH"   # ffmpeg und Node, die das Autocut Kit geholt hat
+if [[ -z "$ES_CHROME" && ! -d "$ENGINE/tools/playwright" ]]; then
+  c=(~/.cache/hyperframes/chrome/chrome-headless-shell/*/chrome-headless-shell-*/chrome-headless-shell(N)); c=(${(On)c}); [[ -n "$c" ]] && export ES_CHROME="$c[1]"
+fi
+ANA="${EDIT:h}/references/analyse"; REFS="$AUTOCUT/eigene/referenzen"
+ref() { (cd "$AUTOCUT" && zsh pipeline/run ../engine/referenz.py "$@") }
+[[ -f "$AUTOCUT/engine/referenz.py" ]] || { print "Engine fehlt unter: $AUTOCUT"; exit 1; }
+[[ -z "$1" ]] && { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+if [[ "$1" == zusatz ]]; then ref ton-zusatz "${@:2}"; exit; fi
+if [[ "$1" == vergleichen ]]; then
+  shift; ref vergleichen "${${@//\//-}/#/autocutkit-}" || exit 1
+  v=("$REFS"/autocutkit-$1/vergleich.md(N) "$REFS"/vergleich*.md(NOm[-1])); [[ -n "$v[1]" ]] && cp "$v[1]" "$ANA/vergleich-ton.md" && print "Vergleich: $ANA/vergleich-ton.md"
+  exit 0
+fi
+neu=(); [[ " $* " == *" --neu "* ]] && neu=(--neu)
+for r in "${@:#--neu}"; do
+  src="$ANA/$r/source.mp4"; [[ -e "$src" ]] || { print "$r: kein source.mp4 in $ANA/$r"; continue; }
+  k="${r//\//-}"; v="${r:t}"   # Vorbild darf in einem Unterordner je Profil liegen: <profil>/ref1
+  d="$REFS/autocutkit-$k"; mkdir -p "$d"; [[ -e "$d/$v.mp4" ]] || ln -s "${src:A}" "$d/$v.mp4"
+  [[ -f "$ANA/$r/words.json" && ! -e "$d/$v.mp4.words.json" ]] && ln -s "${ANA:A}/$r/words.json" "$d/$v.mp4.words.json"   # Wortliste des Autocut Kit
+  ref vorbereiten "autocutkit-$k" $neu || exit 1
+  aus="$d/analyse/$v.mp4"; [[ -d "$aus" ]] || aus=("$d"/analyse/*(/N[1]))
+  mkdir -p "$ANA/$r/ton"
+  for f in werte.md stilwerte.json messung.json; do [[ -f "$aus/$f" ]] && cp "$aus/$f" "$ANA/$r/ton/$f"; done
+  [[ -d "$aus/ton-bilder" ]] && { rm -rf "$ANA/$r/ton/ton-bilder"; cp -R "$aus/ton-bilder" "$ANA/$r/ton/ton-bilder"; }
+  print "$r: $ANA/$r/ton/werte.md"
+done

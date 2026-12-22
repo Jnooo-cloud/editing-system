@@ -1,0 +1,41 @@
+{
+ "_info": "Stil der Schlüsselwörter im 3D-Hook (App: Animationen -> Schlüsselwörter; style-profile motion_graphics.hero_style). motion.py prepare schreibt den gewählten Stil nach spec.json -> hero_style. glass = Liquid Glass. solid = klare Schrift in Farbe, hinter dem Kopf bzw. davor wie das Glas. Schriften in motion/assets/fonts (SIL OFL). Eigene installierte Schriften: font = Name der Schrift (z. B. \"Amoresa\"), läuft nur auf dem Mac, auf dem sie installiert ist.",
+ "glass": {
+  "label": "Liquid Glass",
+  "desc": "klares Glas, das den Hintergrund bricht. Am aufwendigsten zu rendern.",
+  "type": "glass"
+ },
+ "weiss": {
+  "label": "Weiß, clean",
+  "desc": "Helvetica Bold in Weiß mit weichem Schatten",
+  "type": "solid",
+  "font": "Helvetica",
+  "weight": 700,
+  "tracking": -0.05,
+  "color": "#FFFFFF",
+  "shadow": "0 6px 26px rgba(0,0,0,0.42)"
+ },
+ "gelb": {
+  "label": "Gelb, fett",
+  "desc": "Montserrat Black in Großbuchstaben, Gelb",
+  "type": "solid",
+  "font": "MontserratV",
+  "weight": 900,
+  "tracking": -0.03,
+  "case": "upper",
+  "color": "#FFC800",
+  "shadow": "0 6px 22px rgba(0,0,0,0.30)"
+ },
+ "schrift": {
+  "label": "Schreibschrift",
+  "desc": "verspielte Schreibschrift in Weiß (Great Vibes), Wörter in normaler Schreibweise",
+  "type": "solid",
+  "font": "GreatVibes",
+  "weight": 400,
+  "tracking": 0,
+  "color": "#FFFFFF",
+  "shadow": "0 5px 22px rgba(0,0,0,0.45)",
+  "case": "title",
+  "grow": 1.3
+ }
+}

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8">
+<!-- Bühne der Animations-Library: liest szenen.json aus demselben Ordner (thema, breite, hoehe, fps, frames, szenen mit Zeiten in Sekunden
+     des fertigen Videos) und stellt window.seek(t). Wird von engine/grafik.py neben die szenen.json kopiert und von motion/render.mjs gerendert. -->
+<style>html,body{margin:0;overflow:hidden;background:#000}</style>
+<script src="/library/lottie.min.js"></script>
+<script src="/library/bausteine.js"></script>
+<script src="eigene.js"></script><!-- eigene Bausteine des Nutzers, von engine/grafik.py zusammengestellt (darf leer sein) -->
+</head><body><div id="b"></div>
+<script>
+// Die Seite heißt buehne.html oder buehne-<name>.html und liest die passende szenen.json bzw. szenen-<name>.json
+fetch(location.pathname.split('/').pop().replace('buehne', 'szenen').replace('.html', '.json')).then(r => r.json()).then(spec => {
+  if (spec.transparent) document.documentElement.style.background = document.body.style.background = 'transparent';
+  const b = ESLib.buehne(document.getElementById('b'), spec);
+  window.FPS = spec.fps || 30; window.NFRAMES = spec.frames || 0; window.seek = t => b.seek(t + (spec.versatz || 0));   // versatz: die Seite zählt ab dem Anfang ihres Satzes, die Szenen in Sekunden des ganzen Videos
+  document.fonts.load('700 40px ' + b.thema.schrift).catch(() => {}).then(() => document.fonts.ready).then(() => Promise.all([...document.images].map(i => i.decode().catch(() => {})))).then(() => { window.READY = true; });   // Bilder (Filme ohne Kamera) müssen vor dem ersten Bild geladen sein
+}).catch(e => { window.__err = String(e); });
+</script></body></html>
